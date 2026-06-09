@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Forkcast → Astro · Phase 1 review walkthrough</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#070a10; --bg2:#0a0e16;
+    --surface:rgba(255,255,255,.035);
+    --surface-2:rgba(255,255,255,.055);
+    --border:rgba(255,255,255,.09);
+    --border-strong:rgba(255,255,255,.16);
+    --text:#e8eef6; --muted:#97a3b4; --faint:#5d6878;
+    --violet:#a78bfa; --violet-2:#8b5cf6;
+    --teal:#2dd4bf; --cyan:#38bdf8;
+    --amber:#fbbf24; --red:#fb7185; --green:#34d399;
+    --grad:linear-gradient(120deg,var(--violet),var(--cyan));
+    --grad-warm:linear-gradient(120deg,#fbbf24,#fb7185);
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+    --maxw:1180px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--sans);
+    -webkit-font-smoothing:antialiased; overflow:hidden;
+    line-height:1.5;
+  }
+  /* ambient background */
+  .bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+  .bg::before{content:"";position:absolute;inset:-20%;
+    background:
+      radial-gradient(60% 50% at 18% 12%, rgba(139,92,246,.16), transparent 60%),
+      radial-gradient(50% 45% at 88% 86%, rgba(56,189,248,.13), transparent 60%),
+      radial-gradient(40% 40% at 70% 18%, rgba(45,212,191,.07), transparent 60%);
+    filter:saturate(1.1);
+  }
+  .bg::after{content:"";position:absolute;inset:0;opacity:.5;
+    background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+    background-size:46px 46px;
+    mask-image:radial-gradient(circle at 50% 40%,#000 30%,transparent 78%);
+  }
+
+  /* deck + slides */
+  .deck{position:relative;z-index:1;height:100vh;width:100vw}
+  .slide{
+    position:absolute;inset:0;display:none;
+    padding:clamp(28px,5vh,64px) clamp(20px,5vw,88px) 96px;
+    overflow-y:auto; overflow-x:hidden;
+  }
+  .slide.active{display:flex;flex-direction:column;animation:fade .5s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .wrap{width:100%;max-width:var(--maxw);margin:auto;width:100%}
+
+  /* chrome */
+  .topbar{position:fixed;top:0;left:0;right:0;z-index:5;
+    display:flex;justify-content:space-between;align-items:center;
+    padding:18px clamp(20px,5vw,40px);pointer-events:none;font-size:12px}
+  .brand{font-family:var(--mono);letter-spacing:.18em;text-transform:uppercase;
+    color:var(--muted);font-weight:600;font-size:11px;display:flex;gap:9px;align-items:center}
+  .brand .dot{width:8px;height:8px;border-radius:2px;background:var(--grad);box-shadow:0 0 12px rgba(139,92,246,.7)}
+  .counter{font-family:var(--mono);color:var(--faint);font-size:12px;letter-spacing:.05em}
+  .counter b{color:var(--text)}
+  .progress{position:fixed;top:0;left:0;height:2px;background:var(--grad);z-index:6;
+    transition:width .35s cubic-bezier(.4,0,.2,1);box-shadow:0 0 10px rgba(139,92,246,.6)}
+
+  .nav{position:fixed;bottom:0;left:0;right:0;z-index:6;
+    display:flex;align-items:center;justify-content:center;gap:18px;
+    padding:14px;}
+  .dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:70vw}
+  .tick{width:22px;height:4px;border-radius:3px;background:rgba(255,255,255,.13);
+    border:0;cursor:pointer;transition:.25s;padding:0}
+  .tick:hover{background:rgba(255,255,255,.32)}
+  .tick.on{background:var(--grad);width:34px}
+  .arrow{pointer-events:auto;background:var(--surface);border:1px solid var(--border);
+    color:var(--text);width:38px;height:38px;border-radius:10px;cursor:pointer;
+    font-size:17px;display:grid;place-items:center;transition:.2s}
+  .arrow:hover{background:var(--surface-2);border-color:var(--border-strong)}
+  .arrow:disabled{opacity:.3;cursor:default}
+
+  /* typography */
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;
+    color:var(--violet);font-weight:600;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+  .eyebrow::before{content:"";width:26px;height:1px;background:var(--violet);opacity:.7}
+  h1{font-size:clamp(40px,7vw,84px);line-height:1.02;font-weight:800;letter-spacing:-.03em;margin-bottom:22px}
+  h2{font-size:clamp(26px,4vw,46px);line-height:1.08;font-weight:750;letter-spacing:-.02em;margin-bottom:24px;font-weight:700}
+  h3{font-size:18px;font-weight:650;letter-spacing:-.01em;font-weight:650}
+  .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .grad-warm{background:var(--grad-warm);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:clamp(17px,2vw,21px);color:var(--muted);max-width:62ch;line-height:1.6}
+  .lead.tight{max-width:54ch}
+  p+p{margin-top:14px}
+  strong{color:var(--text);font-weight:650}
+  em{color:var(--violet);font-style:normal;font-weight:550}
+  .mono{font-family:var(--mono)}
+  code{font-family:var(--mono);font-size:.86em;background:rgba(255,255,255,.07);
+    padding:2px 6px;border-radius:5px;color:#cbd5e8;border:1px solid var(--border)}
+  .small{font-size:13px;color:var(--faint)}
+
+  /* layout helpers */
+  .cols{display:grid;gap:22px}
+  .c2{grid-template-columns:1fr 1fr}
+  .c3{grid-template-columns:repeat(3,1fr)}
+  .c4{grid-template-columns:repeat(4,1fr)}
+  @media (max-width:880px){.c2,.c3,.c4{grid-template-columns:1fr}}
+  .mt{margin-top:26px}.mt2{margin-top:40px}.mb{margin-bottom:18px}
+  .stack{display:flex;flex-direction:column;gap:14px}
+  .row{display:flex;gap:14px;flex-wrap:wrap}
+
+  /* cards */
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;
+    padding:22px 24px;transition:.25s}
+  .card:hover{border-color:var(--border-strong);background:var(--surface-2)}
+  .card h3{margin-bottom:8px}
+  .card p{font-size:14.5px;color:var(--muted);line-height:1.55}
+  .card .ic{font-size:22px;margin-bottom:12px;display:block}
+  .card.flush{padding:18px 20px}
+
+  /* metric */
+  .metric{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px 22px 20px}
+  .metric .lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);font-weight:600;font-family:var(--mono)}
+  .metric .big{font-size:clamp(26px,3.4vw,40px);font-weight:800;letter-spacing:-.02em;margin:10px 0 6px;font-family:var(--mono)}
+  .metric .ba{font-size:13px;color:var(--muted);font-family:var(--mono)}
+  .metric .ba .from{color:var(--faint);text-decoration:line-through;text-decoration-color:rgba(255,255,255,.25)}
+  .metric .note{font-size:13px;color:var(--muted);margin-top:10px;line-height:1.45}
+
+  /* callout */
+  .callout{border-radius:14px;padding:18px 22px;border:1px solid;font-size:15px;line-height:1.55}
+  .callout .tag{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;display:block;margin-bottom:8px}
+  .callout.amber{background:rgba(251,191,36,.07);border-color:rgba(251,191,36,.32)}
+  .callout.amber .tag{color:var(--amber)}
+  .callout.teal{background:rgba(45,212,191,.07);border-color:rgba(45,212,191,.30)}
+  .callout.teal .tag{color:var(--teal)}
+  .callout.violet{background:rgba(139,92,246,.08);border-color:rgba(139,92,246,.32)}
+  .callout.violet .tag{color:var(--violet)}
+  .callout strong{color:var(--text)}
+
+  /* code block */
+  pre{background:#05070c;border:1px solid var(--border);border-radius:12px;
+    padding:18px 20px;overflow:auto;font-family:var(--mono);font-size:13.5px;line-height:1.6;color:#aebdd2}
+  pre .k{color:var(--violet)} pre .s{color:var(--teal)} pre .c{color:var(--faint)} pre .e{color:var(--amber)}
+
+  /* two-panel before/after */
+  .panel{border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .panel .head{padding:10px 16px;font-family:var(--mono);font-size:12px;letter-spacing:.08em;
+    text-transform:uppercase;font-weight:600;border-bottom:1px solid var(--border)}
+  .panel .body{padding:18px 18px}
+  .panel.bad .head{color:var(--red);background:rgba(251,113,133,.06)}
+  .panel.good .head{color:var(--teal);background:rgba(45,212,191,.06)}
+
+  /* lists */
+  ul.clean{list-style:none;display:flex;flex-direction:column;gap:11px}
+  ul.clean li{position:relative;padding-left:26px;font-size:15px;color:var(--muted);line-height:1.5}
+  ul.clean li::before{content:"";position:absolute;left:4px;top:9px;width:7px;height:7px;border-radius:2px;background:var(--grad)}
+  ul.clean li strong{color:var(--text)}
+  ul.check li::before, ul.cross li::before{display:none}
+  ul.check li, ul.cross li{padding-left:30px}
+  ul.check li::after{content:"✓";position:absolute;left:0;top:-1px;color:var(--teal);font-weight:700}
+  ul.cross li::after{content:"○";position:absolute;left:1px;top:-1px;color:var(--amber);font-weight:700}
+
+  /* table */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600}
+  td .mono{font-size:13px}
+  tr:last-child td{border-bottom:0}
+  td.imp{color:var(--text)}
+
+  /* severity chip */
+  .chip{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.06em;
+    padding:3px 9px;border-radius:6px;white-space:nowrap;display:inline-block}
+  .chip.med{background:rgba(251,191,36,.14);color:var(--amber);border:1px solid rgba(251,191,36,.3)}
+  .chip.low{background:rgba(45,212,191,.13);color:var(--teal);border:1px solid rgba(45,212,191,.28)}
+  .chip.p2{background:rgba(56,189,248,.13);color:var(--cyan);border:1px solid rgba(56,189,248,.28)}
+
+  /* steps */
+  .steps{counter-reset:s;display:flex;flex-direction:column;gap:9px}
+  .step{display:flex;gap:14px;align-items:baseline;font-size:15px;color:var(--muted)}
+  .step::before{counter-increment:s;content:counter(s);font-family:var(--mono);font-size:12px;font-weight:700;
+    color:var(--violet);background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.3);
+    width:24px;height:24px;border-radius:7px;display:grid;place-items:center;flex:0 0 auto;align-self:center}
+  .step strong{color:var(--text)}
+
+  /* islands diagram */
+  .sea{position:relative;border:1px dashed rgba(56,189,248,.4);border-radius:16px;
+    background:repeating-linear-gradient(135deg,rgba(56,189,248,.04) 0 12px,transparent 12px 24px);
+    padding:18px;min-height:220px;display:flex;flex-direction:column;gap:12px}
+  .sea .lab{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--cyan)}
+  .htmlrow{height:11px;border-radius:4px;background:rgba(255,255,255,.10)}
+  .htmlrow.s{width:70%}.htmlrow.m{width:88%}.htmlrow.l{width:96%}
+  .island{align-self:flex-start;background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.45);
+    border-radius:10px;padding:9px 14px;font-family:var(--mono);font-size:12px;color:var(--violet);font-weight:600;
+    box-shadow:0 0 24px rgba(139,92,246,.18)}
+
+  /* link buttons */
+  .btnrow{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
+  .btn{display:inline-flex;align-items:center;gap:9px;padding:12px 18px;border-radius:11px;
+    border:1px solid var(--border-strong);background:var(--surface);color:var(--text);
+    text-decoration:none;font-size:14px;font-weight:550;transition:.2s}
+  .btn:hover{background:var(--surface-2);transform:translateY(-1px)}
+  .btn .arr{color:var(--violet)}
+  .btn.solid{background:var(--grad);border:0;color:#0a0e16;font-weight:700}
+  .btn.solid .arr{color:#0a0e16}
+
+  /* timeline */
+  .tl{display:flex;flex-direction:column;gap:0}
+  .tl .node{display:flex;gap:16px;align-items:flex-start;padding-bottom:18px;position:relative}
+  .tl .node:not(:last-child)::before{content:"";position:absolute;left:11px;top:24px;bottom:-2px;width:2px;background:var(--border)}
+  .tl .mk{width:24px;height:24px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+    font-size:12px;font-weight:700;border:1px solid var(--border-strong);background:var(--bg2);z-index:1}
+  .tl .mk.done{background:rgba(45,212,191,.16);border-color:var(--teal);color:var(--teal)}
+  .tl .mk.now{background:var(--grad);border:0;color:#0a0e16}
+  .tl .mk.next{color:var(--faint)}
+  .tl .ct h3{font-size:16px;margin-bottom:3px}
+  .tl .ct p{font-size:14px;color:var(--muted)}
+
+  .footwatermark{position:fixed;bottom:14px;right:18px;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.12em;color:rgba(255,255,255,.18);z-index:4;text-transform:uppercase}
+  .kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--border);border-radius:5px;padding:1px 6px;color:var(--muted)}
+
+  .titlemeta{display:flex;gap:10px;flex-wrap:wrap;margin-top:30px}
+  .pill{font-family:var(--mono);font-size:12px;border:1px solid var(--border);border-radius:999px;
+    padding:7px 15px;color:var(--muted);background:var(--surface)}
+  .pill b{color:var(--text)}
+
+  @media (max-width:880px){
+    .slide{padding-left:20px;padding-right:20px}
+    .dots{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="progress" id="bar"></div>
+<div class="topbar">
+  <div class="brand"><span class="dot"></span> Forkcast · Engineering</div>
+  <div class="counter"><b id="cur">01</b> / <span id="tot">20</span></div>
+</div>
+
+<div class="deck" id="deck">
+
+  <!-- 1 — TITLE -->
+  <section class="slide active">
+    <div class="wrap">
+      <div class="eyebrow">PR #308 · Review walkthrough</div>
+      <h1>Forkcast <span class="grad">→ Astro</span></h1>
+      <p class="lead" style="font-size:clamp(19px,2.4vw,26px);color:var(--text);max-width:30ch">
+        Making the upgrade tracker readable by humans <em>and</em> machines.
+      </p>
+      <div class="titlemeta">
+        <span class="pill"><b>#308</b> — Migrate to Astro 6 (phase 1) · <i>the PR to review</i></span>
+        <span class="pill"><b>#321</b> — phase 2 (content) · companion</span>
+      </div>
+      <p class="small mt2">A guided tour of what we're doing, why, what Astro buys us, and how to review it — honestly: gains, risks, and tradeoffs. Use <span class="kbd">→</span> <span class="kbd">←</span> to navigate.</p>
+    </div>
+  </section>
+
+  <!-- 2 — THE PROBLEM -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The problem</div>
+      <h2>To a machine, Forkcast is a <span class="grad-warm">blank page</span>.</h2>
+      <div class="cols c2 mt">
+        <div class="stack">
+          <p class="lead tight">Forkcast's whole job, from the manifesto, is to <strong>“make accessible the state of the world”</strong> — what's proposed, decided, and shipping across Ethereum's upgrades.</p>
+          <p class="lead tight">But it's a client-rendered React SPA. The server sends an empty shell; the browser paints everything. Turn off JavaScript — or be an LLM that never runs it — and the content isn't there.</p>
+        </div>
+        <div class="panel bad">
+          <div class="head">What a crawler / LLM receives today — every route</div>
+          <div class="body">
+<pre>&lt;body&gt;
+  <span class="c">&lt;!-- no EIPs. no calls. no decisions. --&gt;</span>
+  &lt;<span class="k">div</span> <span class="e">id</span>=<span class="s">"root"</span>&gt;&lt;/<span class="k">div</span>&gt;
+  &lt;<span class="k">script</span> <span class="e">src</span>=<span class="s">"/src/main.tsx"</span>&gt;&lt;/<span class="k">script</span>&gt;
+&lt;/body&gt;</pre>
+            <p class="small mt"><b style="color:var(--red)">≈161 characters</b> of body text per page, measured across 966 routes. The raw HTML carries only the page title.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 — WHY IT MATTERS -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Why it matters now</div>
+      <h2>The content exists. It's invisible to the readers that increasingly matter.</h2>
+      <div class="cols c4 mt">
+        <div class="card"><span class="ic">🤖</span><h3>LLMs</h3><p>People ask ChatGPT/Claude about EIPs and forks. Browsing + training crawlers read raw HTML — and see nothing.</p></div>
+        <div class="card"><span class="ic">🔎</span><h3>Search crawlers</h3><p>Many indexers don't execute JS, or budget it tightly. Empty bodies = thin, deferred indexing.</p></div>
+        <div class="card"><span class="ic">🔗</span><h3>Social unfurlers</h3><p>Slack / X / Discord previews read meta tags from raw HTML. No JS render happens at all.</p></div>
+        <div class="card"><span class="ic">🗄️</span><h3>Archival / agents</h3><p>Automated tooling that fetches a URL expects content, not a bootstrap script.</p></div>
+      </div>
+      <div class="callout violet mt2">
+        <span class="tag">The gap</span>
+        Forkcast is built to reduce friction in <strong>understanding</strong> Ethereum's roadmap. If the machines people increasingly ask can't read it, we're leaving a large and growing slice of our reach on the table.
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 — HYPOTHESIS -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The hypothesis</div>
+      <h2>Astro flips the default: <span class="grad">static HTML first</span>, JavaScript only where it earns its place.</h2>
+      <div class="cols c3 mt2">
+        <div class="card"><span class="ic">📄</span><h3>Real HTML per route</h3><p>Rendered at build time. Humans and machines receive the same content — no JS required to read it.</p></div>
+        <div class="card"><span class="ic">⚛️</span><h3>Keep React</h3><p>The genuinely interactive bits stay React components — “islands” — embedded in otherwise-static pages.</p></div>
+        <div class="card"><span class="ic">🪶</span><h3>Same hosting</h3><p>Still a static site on GitHub Pages / Netlify. No server, no new infra, no framework lock-in — it's React underneath.</p></div>
+      </div>
+      <p class="lead mt2 tight">The bet: we solve the crawler/LLM gap <em>without</em> giving up the UX, the hosting model, or our existing component code.</p>
+    </div>
+  </section>
+
+  <!-- 5 — DE-RISK -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">De-risk first</div>
+      <h2>Before committing, I proved the payoff was real.</h2>
+      <p class="lead mt">I didn't want to migrate on faith. So a second agent (Codex) built a <strong>full, optimized</strong> Astro version of Forkcast as a throwaway spike, and I benchmarked it head-to-head against the live SPA across <strong>966 routes</strong> with real Chrome/CDP measurements.</p>
+      <div class="callout teal mt2">
+        <span class="tag">The question it answered</span>
+        <em>If</em> we fully migrate to Astro, do we actually get crawlable HTML <strong>and</strong> keep the speed and UX? — measured, not hand-waved. Only after the spike said yes did I split the real work into reviewable PRs.
+      </div>
+      <div class="btnrow mt2">
+        <a class="btn solid" href="https://forkcast-bench-codex-20260510.netlify.app/" target="_blank">Benchmark report <span class="arr">↗</span></a>
+        <a class="btn" href="https://forkcast-astro-codex-20260510.netlify.app/" target="_blank">Live optimized test site <span class="arr">↗</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 — BENCHMARK NUMBERS -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The benchmark</div>
+      <h2>The answer: yes — <span class="grad">decisively</span>.</h2>
+      <div class="cols c4 mt">
+        <div class="metric">
+          <div class="lbl">Body HTML / route</div>
+          <div class="big grad">~1,344×</div>
+          <div class="ba"><span class="from">161</span> → 216,345 chars</div>
+          <div class="note">Real readable content in the HTML.</div>
+        </div>
+        <div class="metric">
+          <div class="lbl">JavaScript / route</div>
+          <div class="big">−99%</div>
+          <div class="ba"><span class="from">1,362 KB</span> → 15 KB</div>
+          <div class="note">Static pages ship ~no JS.</div>
+        </div>
+        <div class="metric">
+          <div class="lbl">Total transfer</div>
+          <div class="big">−79%</div>
+          <div class="ba"><span class="from">1,865 KB</span> → 384 KB</div>
+          <div class="note">Lighter pages, despite more content.</div>
+        </div>
+        <div class="metric">
+          <div class="lbl">Runtime data fetches</div>
+          <div class="big">−100%</div>
+          <div class="ba"><span class="from">1,999</span> → 0</div>
+          <div class="note">Data baked in at build time.</div>
+        </div>
+      </div>
+      <p class="small mt2">Spike aggregates across 966 shared routes (legacy May 9 vs optimized May 11, 2026). The PRs implement the same architecture; these are the spike's measurements, not the exact PR builds.</p>
+    </div>
+  </section>
+
+  <!-- 7 — BENCHMARK HONESTY -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Reading it honestly</div>
+      <h2>What the benchmark <span class="grad">does</span> — and <span class="grad-warm">doesn't</span> — prove.</h2>
+      <div class="cols c2 mt">
+        <div class="callout teal">
+          <span class="tag">✓ Proven &amp; architectural</span>
+          The content, JS, transfer, and zero-fetch wins are <strong>real and structural</strong> — they fall directly out of rendering HTML at build time. This is exactly what phase 2 delivers.
+        </div>
+        <div class="callout amber">
+          <span class="tag">⚠ Don't over-credit</span>
+          The eye-catching nav number (<span class="mono">p95 619ms → 74ms</span>) used Astro's <strong>ClientRouter + prefetch</strong> — an <em>extra</em> optimization that is <strong>not in either PR</strong>. #308/#321 ship default page navigation + link prefetch. Treat 74ms as a <strong>future ceiling</strong>, not a deliverable here.
+        </div>
+      </div>
+      <div class="callout violet mt2">
+        <span class="tag">And the one that matters most</span>
+        <strong>Phase 1 alone delivers ~no static body content</strong> — by design (bodies stay client-rendered). The crawler/LLM payoff lands in <strong>phase 2</strong>, and even then for <strong>17 of 23 routes</strong>; six runtime-dependent routes stay client-rendered on purpose.
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 — SPLIT -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The key decision</div>
+      <h2>One migration, <span class="grad">two PRs</span> — on purpose.</h2>
+      <p class="lead mt tight">Doing the shell swap <em>and</em> rewriting every page body in one PR is ~14k lines of cross-cutting change. Too big to review with confidence; too easy to hide a regression. So I split it.</p>
+      <div class="cols c2 mt2">
+        <div class="card">
+          <h3 style="color:var(--violet)">Phase 1 — #308 · this review</h3>
+          <p style="margin-top:8px">Set the Astro skeleton: <strong>routing, document shell, head/meta, redirects, sitemap, 404</strong>. Page bodies are <strong>left untouched</strong> — still React, now hydrated as islands. Minimal intra-component disruption.</p>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--cyan)">Phase 2 — #321 · companion</h3>
+          <p style="margin-top:8px">Systematically convert each route body into <strong>real static HTML</strong>. <strong>No visual or functional change</strong> — every route verified pixel-for-pixel against its phase-1 rendering.</p>
+        </div>
+      </div>
+      <div class="callout teal mt2">
+        <span class="tag">Why this is the right call</span>
+        Phase 1 changes ~nothing users see → low risk, easy to reason about. Phase 2 becomes a route-by-route, individually-verifiable diff. The big rewrite never happens all at once.
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 — ASTRO PRIMER -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Primer</div>
+      <h2>Astro in 90 seconds</h2>
+      <div class="cols c2 mt" style="grid-template-columns:1.05fr .95fr">
+        <div class="stack">
+          <p class="lead tight">A <code>.astro</code> file is build-time frontmatter (a <code>---</code> block of JS/TS: imports, data, computation) followed by an HTML template. Files in <code>src/pages/</code> become routes.</p>
+          <p class="lead tight">It renders to plain HTML and ships <strong>zero JS by default</strong> — and it can embed your existing React components directly. A React component dropped into a page renders to HTML and ships no JS… <em>unless</em> you opt it in to “hydrate.”</p>
+          <p class="small">That opt-in is the whole game — covered next slide.</p>
+        </div>
+        <div class="stack">
+          <div class="sea">
+            <div class="lab">A page = a sea of static HTML…</div>
+            <div class="htmlrow l"></div><div class="htmlrow m"></div>
+            <div class="island">⚛ filter toggle (island)</div>
+            <div class="htmlrow l"></div><div class="htmlrow s"></div>
+            <div class="island">⚛ video + timestamp sync</div>
+            <div class="htmlrow m"></div><div class="htmlrow l"></div>
+          </div>
+          <p class="small">“…with a few interactive <span style="color:var(--violet)">islands</span> floating in it.” Each island hydrates independently — not one monolithic SPA bundle.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 — DIRECTIVES -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The dial</div>
+      <h2>How much JavaScript does this component get?</h2>
+      <table class="mt">
+        <tr><th>Directive</th><th>What it does</th><th>Used in Forkcast</th></tr>
+        <tr>
+          <td class="imp mono">.astro<br><span class="small">(none)</span></td>
+          <td>Static HTML at build time. <strong>Zero JS.</strong></td>
+          <td><span class="small">Phase 2 pure-content routes: <code>/</code>, <code>/upgrades</code>, <code>/decisions</code>, <code>/devnets</code></span></td>
+        </tr>
+        <tr>
+          <td class="imp mono">client:load</td>
+          <td>Server-render to HTML <strong>and</strong> hydrate for interactivity. Crawlers get content; users get the widget.</td>
+          <td><span class="small">Phase 2 SSR islands: <code>/eips</code>, <code>/eips/[id]</code>, all <code>/upgrade/*</code></span></td>
+        </tr>
+        <tr>
+          <td class="imp mono">client:idle<br>client:visible</td>
+          <td>Same, but defer hydration (idle / on-scroll).</td>
+          <td><span class="small">In the toolbox; not exercised yet.</span></td>
+        </tr>
+        <tr>
+          <td class="imp mono">client:only<br>="react"</td>
+          <td>Skip HTML entirely — render only in the browser. The old SPA model; body is empty until JS runs.</td>
+          <td><span class="small"><strong>Phase 1: everywhere.</strong> Phase 2: last resort for 6 runtime-dependent routes.</span></td>
+        </tr>
+      </table>
+      <p class="small mt"><strong style="color:var(--text)">The phase-1 → phase-2 story in one line:</strong> phase 1 mounts every body as <code>client:only</code> (defer the hard part); phase 2 promotes each to <code>.astro</code> or <code>client:load</code>.</p>
+    </div>
+  </section>
+
+  <!-- 11 — CONSTRAINT -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The constraint that shapes everything</div>
+      <h2>Static output → exactly two tools, never three.</h2>
+      <p class="lead mt tight">Forkcast is <code>output: 'static'</code> with <strong>no server adapter</strong>. That removes Astro's third mode — <em>server islands</em> (per-request rendering). So every component is <strong>either</strong> build-time static HTML <strong>or</strong> a client island. There is no “render this fragment on a server per request.”</p>
+      <div class="callout violet mt2">
+        <span class="tag">Why 6 routes stay client-rendered — by design</span>
+        Pages whose content depends on the <strong>viewer's</strong> clock/timezone can't be frozen at build time without baking in a stale date that drifts past midnight and across timezones: the call timelines (<code>/calls</code>, <code>/calls/[type]</code>, <code>/calls/[...path]</code>), the time-keyed <code>/agenda</code>, the drag-and-drop <code>/rank</code> board, and <code>/schedule</code>'s overdue cells. With no server to compute “now” per request, leaving them as islands is the <em>correct</em> choice — not an oversight.
+      </div>
+      <p class="small mt">If we ever add an SSR adapter later, those could become server islands and gain crawlable HTML too. Explicitly out of scope here.</p>
+    </div>
+  </section>
+
+  <!-- 12 — FIT -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Is it the right tool?</div>
+      <h2>Astro is a <span class="grad">good fit</span> here — and honestly so.</h2>
+      <div class="cols c2 mt">
+        <div class="card">
+          <h3 style="color:var(--teal)">Why it fits</h3>
+          <ul class="clean check mt" style="margin-top:12px">
+            <li>Content-heavy + read-mostly = the <strong>textbook</strong> islands profile.</li>
+            <li>Reuse existing React components — <strong>no rewrite</strong> (pectra reuses its page unchanged).</li>
+            <li>Same static hosting, <strong>no new infra</strong>.</li>
+            <li>No lock-in — still React underneath.</li>
+            <li><strong>Deletes</strong> a growing pile of hand-rolled SSG scripts.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--amber)">Honest tradeoffs</h3>
+          <ul class="clean cross mt" style="margin-top:12px">
+            <li>Two component models to keep in sync (<code>.astro</code> ports + React).</li>
+            <li>Hydration becomes a <strong>correctness</strong> concern, not just perf.</li>
+            <li>Per-component directive choice is a new judgement call.</li>
+            <li>Build-time data coupling (compile data before build).</li>
+          </ul>
+        </div>
+      </div>
+      <p class="small mt2"><strong style="color:var(--text)">Alternatives weighed:</strong> SPA + prerender bolt-on (a band-aid that still ships the full SPA) · Next.js (heavier, server-oriented) · Remix/RR-SSR (server-shaped) · hand-rolled SSG (own that machinery forever). Astro fits “static content site that uses React in spots” most directly.</p>
+    </div>
+  </section>
+
+  <!-- 13 — HOW PHASE 1 IS BUILT -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">How phase 1 is built</div>
+      <h2>Astro takes the shell. React keeps the bodies.</h2>
+      <div class="cols c2 mt">
+        <div class="panel good">
+          <div class="head">Astro now owns</div>
+          <div class="body">
+            <ul class="clean">
+              <li><strong>File-based routing</strong> — every URL is a real page. No React Router, no SPA fallback.</li>
+              <li><strong>The <code>&lt;head&gt;</code></strong> — per-route title, description, canonical, OG/Twitter cards.</li>
+              <li><strong>Redirects + sitemap + a real 404</strong>.</li>
+              <li><strong>The static nav header</strong> (crawler-visible, zero hydration).</li>
+              <li><strong>Theme bootstrap</strong> (pre-paint, no flash) + initial pageview.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="panel" style="border-color:rgba(139,92,246,.3)">
+          <div class="head" style="color:var(--violet);background:rgba(139,92,246,.06)">React still does — unchanged</div>
+          <div class="body">
+            <ul class="clean">
+              <li>Every <strong>page body</strong>, hydrated as a <code>client:only</code> island.</li>
+              <li>All <strong>in-page state</strong> — filters, tabs, search, playback — via the URL + a small navigation shim.</li>
+              <li><strong>Interaction analytics</strong> (only the initial pageview moved to Astro).</li>
+            </ul>
+            <p class="small mt"><strong style="color:var(--text)">Net:</strong> a Vite + React-Router SPA becomes an Astro static site whose <em>routing and shell</em> are Astro-native — while the rendered body is still essentially empty. That's deliberate.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 14 — SEAMS -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The parts worth understanding</div>
+      <h2>Four seams that carry the design.</h2>
+      <div class="cols c2 mt">
+        <div class="card flush">
+          <h3>① One source of truth for runtime routes</h3>
+          <p>A build-time snapshot of upcoming calls + active devnets feeds <strong>both</strong> <code>getStaticPaths</code> and the islands — so an island can never link to a page the build didn't emit. <span class="small mono">snapshot-runtime-routes.mjs</span></p>
+        </div>
+        <div class="card flush">
+          <h3>② Redirects derived from data, not hand-kept</h3>
+          <p>Legacy aliases + pending-EIP→GitHub + <strong>~199 <code>/calls/{issue}</code></strong>→canonical, computed at build from compiled data. A unit test asserts one unique alias per call. <span class="small mono">astro.config.mjs · callRoutes.ts</span></p>
+        </div>
+        <div class="card flush">
+          <h3>③ React Router → a thin navigation shim</h3>
+          <p><code>Link</code> / <code>useLocation</code> / <code>useSearchParams</code> reimplemented over <code>history</code> + a <code>locationchange</code> event for in-place query/hash updates. <strong>One file</strong>; ~25 trivial import swaps. <span class="small mono">navigation.tsx</span></p>
+        </div>
+        <div class="card flush">
+          <h3>④ Cross-island coordination via window events</h3>
+          <p>Theme is just the <code>.dark</code> class on <code>&lt;html&gt;</code> (no provider). The nav's search button opens the CallPage island's modal via a custom event. Decoupled, but global.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 15 — PHASE 1 DOES / DOESN'T -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Honesty check</div>
+      <h2>What does phase 1 actually buy us?</h2>
+      <div class="cols c2 mt">
+        <div class="card">
+          <h3 style="color:var(--teal)">Delivers now</h3>
+          <ul class="clean check mt" style="margin-top:12px">
+            <li><strong>Correct per-route metadata.</strong> Today the SPA serves <em>one hardcoded title/description for every URL</em> in raw HTML — phase 1 gives each route its real title/canonical/OG. A genuine win for social unfurls + non-JS crawlers, no rendering required.</li>
+            <li>A <strong>real generated sitemap</strong> (today's <code>robots.txt</code> points at a <code>sitemap.xml</code> that doesn't exist).</li>
+            <li>An indexable 404, redirects preserving ~199 shared URLs, and the seams phase 2 builds on.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--amber)">Doesn't yet</h3>
+          <ul class="clean cross mt" style="margin-top:12px">
+            <li><strong>Static body content</strong> — bodies are still <code>client:only</code>. The big LLM/crawler payoff is <strong>phase 2</strong>.</li>
+          </ul>
+          <div class="callout teal" style="margin-top:18px">
+            <span class="tag">Net posture</span>
+            Phase 1's SEO/crawler posture is <strong>neutral-to-positive</strong> vs today — <em>not</em> a regression. It's a safe foundation; phase 2 is the content win.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 16 — RISKS -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The honest ledger</div>
+      <h2>Risks &amp; mitigations</h2>
+      <table class="mt">
+        <tr><th style="width:78px">Sev</th><th>Risk</th><th>Mitigation</th></tr>
+        <tr><td><span class="chip med">MED</span></td><td class="imp">Deploy couples to live GitHub + cartographoor (<code>build:fresh</code>); an upstream outage can fail a deploy.</td><td>Atomic write (no half-update); known &amp; slated to move to a committing cron → deploys become pure <code>build</code>.</td></tr>
+        <tr><td><span class="chip med">MED</span></td><td class="imp">Reviewability of a ~12k-line, AI-assisted, 113-file diff.</td><td>The phase split; intent docs + “intentional route changes” list; pure logic extracted &amp; unit-tested; review by seam (next slide).</td></tr>
+        <tr><td><span class="chip p2">P2</span></td><td class="imp">Hydration mismatch on deep-linked <code>?tab=</code>/<code>?filter=</code> as bodies become SSR islands.</td><td><code>isHydrated</code> gating recipe; runtime routes kept as islands; pixel-diff verified. <strong>Reviewer should deep-link non-default states.</strong></td></tr>
+        <tr><td><span class="chip low">LOW</span></td><td class="imp">Redirects emit meta-refresh pages, not HTTP 301s.</td><td>≈ neutral vs the old client-side SPA redirects; majors honor meta-refresh.</td></tr>
+        <tr><td><span class="chip low">LOW</span></td><td class="imp">Committed route snapshots can be briefly stale between deploys.</td><td>Self-heals each <code>build:fresh</code>; shared snapshot means it never 404s — only a missing/extra watch page that links out correctly.</td></tr>
+        <tr><td><span class="chip low">LOW</span></td><td class="imp">Cross-EIP prev/next can eject to a GitHub PR for a pending EIP.</td><td>No broken link (it's a redirect); easy one-line follow-up to filter the list.</td></tr>
+      </table>
+      <p class="small mt"><strong style="color:var(--text)">No high-severity risks found.</strong> The two MEDs are operational and bounded; the P2 is a phase-2 concern with a documented recipe.</p>
+    </div>
+  </section>
+
+  <!-- 17 — WHY LOWER RISK -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Counterweight</div>
+      <h2>Why it's <span class="grad">safer</span> than 14k lines suggests.</h2>
+      <div class="cols c2 mt">
+        <ul class="clean">
+          <li><strong>Phase 1 leaves every React body untouched</strong> → almost nothing user-facing changes.</li>
+          <li><strong>Fragile bits got <em>more</em> robust</strong> — e.g. upcoming-call deep links no longer rely on ephemeral router state; they survive reload.</li>
+          <li><strong>Invariants enforced by shared modules + tests</strong> — issue→route map, stage-changes, devnet networks, call-number padding.</li>
+        </ul>
+        <ul class="clean">
+          <li><strong>Gated</strong> by <code>astro check</code> + lint + type-check + (phase 2) an automated pixel-diff harness.</li>
+          <li><strong>Reversible</strong> — it's a build/shell swap, not a rewrite of page logic.</li>
+          <li><strong>Every intentional route change is documented up front</strong>, so the reviewer can tell deliberate from accidental.</li>
+        </ul>
+      </div>
+      <div class="callout violet mt2">
+        <span class="tag">One verified caveat, stated plainly</span>
+        The redirect test guards completeness + collisions over the shipped data (a CI-time guard), but it doesn't itself prove each alias target is an emitted page. Worth a glance during review — not a blocker.
+      </div>
+    </div>
+  </section>
+
+  <!-- 18 — HOW TO REVIEW -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Review game plan</div>
+      <h2>How to review #308 without reading 113 files.</h2>
+      <div class="cols c2 mt" style="grid-template-columns:1.15fr .85fr">
+        <div class="steps">
+          <div class="step"><span>Read intent first: <strong>docs/astro-migration-phase-1.md</strong> (esp. “Intentional Route Changes”) + the PR body.</span></div>
+          <div class="step"><span>Read the shell: <strong>Layout.astro</strong> + <strong>SiteNav.astro</strong> — global blast radius.</span></div>
+          <div class="step"><span>Read the contract: <strong>astro.config.mjs</strong> (routing + 3 redirect maps).</span></div>
+          <div class="step"><span>Read <strong>package.json + deploy.yml + tsconfig.json</strong>.</span></div>
+          <div class="step"><span>Read <strong>snapshot-runtime-routes.mjs</strong> — the only network-touching code.</span></div>
+          <div class="step"><span>Read the <strong>4 dynamic routes</strong> — confirm <code>getStaticPaths</code> ⊇ island links.</span></div>
+          <div class="step"><span>Read the new <strong>domain/* helpers with their tests</strong> (read helper + test as a pair).</span></div>
+          <div class="step"><span>Spot-check island prop interfaces; trust the rest.</span></div>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--faint)">Skim / trust as a class</h3>
+          <ul class="clean mt" style="margin-top:12px">
+            <li>~25 one-line <code>react-router</code>→<code>./navigation</code> import swaps.</li>
+            <li>~13 SPA-scaffolding <strong>deletions</strong>.</li>
+            <li>~22 thin <code>.astro</code> pages — read <strong>one</strong>, scan the rest.</li>
+            <li>Generated JSON snapshots.</li>
+            <li><code>package-lock.json</code> (+5,938 — <strong>collapse it</strong>).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 19 — PHASE 2 PREVIEW -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">Phase 2 · #321</div>
+      <h2>The content payoff, <span class="grad">route by route</span>.</h2>
+      <div class="cols c2 mt">
+        <div class="card">
+          <h3 style="color:var(--teal)">Static <code>.astro</code> rewrite</h3>
+          <p style="margin-top:8px">Pure-content routes → zero JS; leaf interactivity via tiny inline scripts.</p>
+          <p class="small mono mt"><code>/</code> · <code>/upgrades</code> · <code>/decisions</code> · <code>/devnets</code> · <code>/devnets/[id]</code> · <code>/404</code></p>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--cyan)">SSR-rendered island (<code>client:load</code>)</h3>
+          <p style="margin-top:8px">Interactive but SSR-safe → server-render to HTML + hydrate. Recipe: synchronous data (<code>useMemo</code>), gate URL-param state behind <code>isHydrated</code>.</p>
+          <p class="small mono mt">all <code>/upgrade/*</code> · <code>/eips</code> · <code>/eips/[id]</code></p>
+        </div>
+      </div>
+      <div class="cols c3 mt2">
+        <div class="metric"><div class="lbl">Coverage</div><div class="big grad">17/23</div><div class="note">routes now full static HTML; 6 stay <code>client:only</code> by design.</div></div>
+        <div class="metric"><div class="lbl">/upgrade/pectra</div><div class="big">~150 KB</div><div class="ba"><span class="from">~16 KB</span> static HTML</div></div>
+        <div class="metric"><div class="lbl">/eips/7702</div><div class="big">~32 KB</div><div class="ba"><span class="from">~16 KB</span> static HTML</div></div>
+      </div>
+      <p class="small mt2"><strong style="color:var(--text)">Verification:</strong> Playwright + pixelmatch diff vs the phase-1 baseline (desktop light/dark + mobile). Bar: <strong>zero visual diff, zero behavior change.</strong></p>
+    </div>
+  </section>
+
+  <!-- 20 — ROADMAP + ASK -->
+  <section class="slide">
+    <div class="wrap">
+      <div class="eyebrow">The game plan</div>
+      <h2>Where this goes.</h2>
+      <div class="cols c2 mt" style="grid-template-columns:.95fr 1.05fr">
+        <div class="tl">
+          <div class="node"><div class="mk done">✓</div><div class="ct"><h3>Spike + benchmark</h3><p>Feasibility proven on real measurements.</p></div></div>
+          <div class="node"><div class="mk now">▶</div><div class="ct"><h3>Phase 1 · #308 — this review</h3><p>The Astro skeleton. Structure, not content.</p></div></div>
+          <div class="node"><div class="mk next">2</div><div class="ct"><h3>Phase 2 · #321</h3><p>Bodies → static HTML, pixel-verified. The content win.</p></div></div>
+          <div class="node"><div class="mk next">3</div><div class="ct"><h3>Later / optional</h3><p>ClientRouter for SPA-like nav (the 74ms ceiling) · snapshot → cron · retire the link shim.</p></div></div>
+        </div>
+        <div class="stack">
+          <div class="callout violet">
+            <span class="tag">The ask</span>
+            Review <strong>#308 as a structural change</strong>: does the Astro skeleton hold, are the four seams sound, are the intentional route changes acceptable? The content win comes next — and it's already proven feasible.
+          </div>
+          <div class="callout teal">
+            <span class="tag">Bottom line</span>
+            We make Forkcast readable by the machines people increasingly rely on, keep the UX and hosting, reuse our React, and do it in two bounded, reversible, verified steps. Low risk for a real, on-mission gain.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <button class="arrow" id="prev" aria-label="Previous">←</button>
+  <div class="dots" id="dots"></div>
+  <button class="arrow" id="next" aria-label="Next">→</button>
+</div>
+<div class="footwatermark">forkcast → astro</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const total = slides.length;
+  let i = 0;
+  const bar = document.getElementById('bar');
+  const cur = document.getElementById('cur');
+  const dots = document.getElementById('dots');
+  const prevBtn = document.getElementById('prev');
+  const nextBtn = document.getElementById('next');
+  document.getElementById('tot').textContent = String(total).padStart(2,'0');
+
+  slides.forEach((_, n) => {
+    const t = document.createElement('button');
+    t.className = 'tick';
+    t.setAttribute('aria-label', 'Go to slide ' + (n+1));
+    t.addEventListener('click', () => go(n));
+    dots.appendChild(t);
+  });
+  const ticks = Array.from(dots.children);
+
+  function go(n){
+    i = Math.max(0, Math.min(total-1, n));
+    slides.forEach((s,k)=>s.classList.toggle('active', k===i));
+    ticks.forEach((t,k)=>t.classList.toggle('on', k===i));
+    bar.style.width = ((i+1)/total*100) + '%';
+    cur.textContent = String(i+1).padStart(2,'0');
+    prevBtn.disabled = i===0;
+    nextBtn.disabled = i===total-1;
+    history.replaceState(null,'','#'+(i+1));
+    slides[i].scrollTop = 0;
+  }
+  function nextS(){ if(i<total-1) go(i+1); }
+  function prevS(){ if(i>0) go(i-1); }
+
+  nextBtn.addEventListener('click', nextS);
+  prevBtn.addEventListener('click', prevS);
+  document.addEventListener('keydown', e => {
+    if(['ArrowRight','PageDown'].includes(e.key) || (e.key===' ' && !e.shiftKey)){ e.preventDefault(); nextS(); }
+    else if(['ArrowLeft','PageUp'].includes(e.key) || (e.key===' ' && e.shiftKey)){ e.preventDefault(); prevS(); }
+    else if(e.key==='Home'){ go(0); }
+    else if(e.key==='End'){ go(total-1); }
+  });
+  // touch swipe
+  let x0=null;
+  document.addEventListener('touchstart', e=>{ x0=e.touches[0].clientX; }, {passive:true});
+  document.addEventListener('touchend', e=>{
+    if(x0===null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if(Math.abs(dx)>60){ dx<0 ? nextS() : prevS(); }
+    x0=null;
+  }, {passive:true});
+
+  const start = parseInt((location.hash||'#1').slice(1),10);
+  go(Number.isFinite(start) ? start-1 : 0);
+</script>
+</body>
+</html>
